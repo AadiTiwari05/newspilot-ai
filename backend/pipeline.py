@@ -293,11 +293,31 @@ Return ONLY valid JSON (no markdown, no extra text). You must return a JSON obje
 IMPORTANT: Ensure all strings are properly escaped and contain no literal control characters."""
 
 
+_selected_groq_model: str | None = None
+
+
 def _groq_models() -> list[str]:
     """Ordered list of Groq models to try (primary from GROQ_MODEL env var, then fallbacks)."""
     primary = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
-    candidates = [primary, "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant"]
+    candidates = [
+        primary,
+        "llama-3.3-70b-versatile",
+        "meta-llama/llama-4-scout-17b-16e-instruct",
+        "openai/gpt-oss-20b",
+        "llama-3.1-8b-instant",
+    ]
     return list(dict.fromkeys(m for m in candidates if m))
+
+
+def _extract_json_object(raw: str) -> dict:
+    """Strip markdown fences / surrounding text and parse the JSON object."""
+    cleaned = re.sub(r"^```(?:json)?\s*", "", raw.strip())
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        cleaned = cleaned[start : end + 1]
+    return json.loads(cleaned)
 
 
 def process_with_groq_batch(client: Groq, articles: list, retries: int = 3) -> dict:
@@ -305,42 +325,46 @@ def process_with_groq_batch(client: Groq, articles: list, retries: int = 3) -> d
     Send a batch of articles to Groq.
     Returns a dictionary mapping article id -> result dict, or None on failure.
     """
+    global _selected_groq_model
     if not articles:
         return {}
 
     prompt = json.dumps(articles, ensure_ascii=False)
     models = _groq_models()
-    model_idx = 0
+    model_idx = models.index(_selected_groq_model) if _selected_groq_model in models else 0
+    use_json_mode = True
+    attempt = 0
 
-    for attempt in range(retries):
+    while attempt < retries:
         model_name = models[min(model_idx, len(models) - 1)]
         try:
-            resp = client.chat.completions.create(
-                model=model_name,
-                messages=[
+            kwargs = {
+                "model": model_name,
+                "messages": [
                     {"role": "system", "content": GROQ_SYSTEM_PROMPT},
                     {"role": "user",   "content": prompt},
                 ],
-                temperature=0.3,
-                max_tokens=1500,
-                response_format={"type": "json_object"},
-            )
-            raw = resp.choices[0].message.content.strip()
+                "temperature": 0.3,
+                "max_tokens": 4096,
+            }
+            if use_json_mode:
+                kwargs["response_format"] = {"type": "json_object"}
 
-            # Strip markdown code fences if Groq wraps in ```json ... ```
-            raw = re.sub(r"^```(?:json)?\s*", "", raw)
-            raw = re.sub(r"\s*```$", "", raw)
+            resp = client.chat.completions.create(**kwargs)
+            _selected_groq_model = model_name
+            raw = resp.choices[0].message.content or ""
 
-            parsed = json.loads(raw)
+            parsed = _extract_json_object(raw)
             results_array = parsed.get("results", [])
-            
+
             # Convert JSON array to dict mapped by 'id'
             if isinstance(results_array, list):
                 return {res["id"]: res for res in results_array if "id" in res}
             return {}
 
         except json.JSONDecodeError as e:
-            print(f"[Groq] JSON parse error on batch (attempt {attempt+1}): {e}")
+            attempt += 1
+            print(f"[Groq] JSON parse error on batch (attempt {attempt}): {e}")
         except Exception as e:
             err = str(e)
             if "401" in err or "invalid_api_key" in err:
@@ -348,16 +372,22 @@ def process_with_groq_batch(client: Groq, articles: list, retries: int = 3) -> d
             if "model_not_found" in err or "404" in err:
                 if model_idx + 1 < len(models):
                     model_idx += 1
+                    _selected_groq_model = models[model_idx]
                     print(f"[Groq] Model '{model_name}' unavailable, falling back to '{models[model_idx]}'...")
                     continue
                 print(f"[Groq] No accessible Groq model found: {err}")
                 return None
+            if "json_validate_failed" in err and use_json_mode:
+                use_json_mode = False
+                print(f"[Groq] Disabling strict json_object mode for '{model_name}' and retrying...")
+                continue
             if "429" in err:
-                wait = 35 * (attempt + 1)
+                attempt += 1
+                wait = 35 * attempt
                 print(f"[Groq] Rate limited on batch, waiting {wait}s...")
                 time.sleep(wait)
             else:
-                print(f"[Groq] Error on batch (attempt {attempt+1}): {err}")
+                print(f"[Groq] Error on batch (attempt {attempt + 1}): {err}")
                 return None
 
     return None
