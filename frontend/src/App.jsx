@@ -3,7 +3,9 @@ import Navbar from "./components/Navbar";
 import NewsList from "./components/NewsList";
 import Footer from "./components/Footer";
 
-const API_BASE = "/api";
+const API_BASE = import.meta.env.VITE_API_URL
+  ? `${import.meta.env.VITE_API_URL.replace(/\/$/, "")}/api`
+  : "/api";
 
 // ── Pipeline progress stages → user-friendly labels ──────────────────────────
 const STAGE_LABELS = {

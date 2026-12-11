@@ -1,113 +1,97 @@
 # 📰 NewsPilot AI — Autonomous News Aggregation & Publishing Agent
 
-## 🚀 Overview
-This project is an **AI-powered autonomous news agent** that **automatically** fetches, summarizes, and publishes news articles on various topics. It ensures **relevance and reliability** by fetching multiple sources, verifying content, and generating **fact-checked summaries**.
-![image](https://github.com/user-attachments/assets/07142275-33e9-4698-a167-2d59badd3fa1)
+An AI-powered autonomous news agent that fetches articles from 30+ RSS sources (and optionally NewsAPI), removes semantic duplicates using sentence embeddings, summarizes and classifies stories with Groq LLM, and publishes them to a React web app on an automated schedule.
 
-### **Core Features**
-✅ **Fetches news** from multiple sources based on a location & topic.  
-✅ **Filters duplicates & redundant articles**.  
-✅ **Summarizes news** using NLP models.  
-✅ **Classifies articles** into relevant categories.  
-✅ **Optimizes content for SEO**.  
-✅ **Publishes news automatically** on a web app.  
-✅ **Generates AI-powered images** to enhance news content.  
+![NewsPilot AI Preview](https://github.com/user-attachments/assets/07142275-33e9-4698-a167-2d59badd3fa1)
+
+## ✨ Core Features
+- **Async Multi-Source Ingestion:** Fetches articles concurrently from configurable RSS feeds (`backend/rss_sources.yaml`) and optional NewsAPI.
+- **Semantic Deduplication:** Uses `all-MiniLM-L6-v2` embeddings + cosine similarity to filter redundant stories across outlets.
+- **LLM Summarization & Classification:** Uses Groq (`llama-3.3-70b-versatile`) to generate concise summaries and categorize articles.
+- **Automated Scheduling + Live Progress:** Runs on startup and refreshes every 6 hours via `APScheduler`, with live stage/progress tracking (`/api/progress`) and manual refresh (`/api/refresh`).
+- **SQLite Persistence:** Stores articles, categories, and pipeline state with paginated search and category filtering (`/api/news`).
 
 ---
 
 ## 🏗 Tech Stack
-- **Frontend:** React.js + Vite + TailwindCSS v4
-- **Backend:** Flask (Python)
-- **LLM:** Groq API (llama-3.3-70b-versatile)
-- **Web Scraping:** SerpAPI, BeautifulSoup
-- **Semantic Deduplication:** BERT embeddings (bert-base-uncased) + cosine similarity
-- **Zero-shot Classification:** facebook/bart-large-mnli
-- **Image Generation:** Pollinations.AI + ImgBB CDN
+- **Frontend:** React 19, Vite, Tailwind CSS v4, Lucide Icons
+- **Backend:** Flask, Flask-CORS, APScheduler, SQLite
+- **AI / NLP:** Groq API (`llama-3.3-70b-versatile`), `sentence-transformers` (`all-MiniLM-L6-v2`)
+- **Ingestion & Scraping:** `feedparser`, `aiohttp`, `beautifulsoup4`, `lxml`
 
 ---
 
-## 🛠 Installation and Setup
+## 🛠 Local Setup
 
-### **1️⃣ Clone the Repository**
+### 1️⃣ Clone the Repository
 ```bash
-git clone https://github.com/divyansh44/newspilot-ai.git
-
+git clone https://github.com/AadiTiwari05/newspilot-ai.git
+cd newspilot-ai
 ```
 
----
-
-## 🖥 Backend Setup (Flask API)
-### **2️⃣ Creating a Virtual Environment**
-Using **Conda** :
+### 2️⃣ Configure Environment Variables
+Create a `.env` file in the project root from `.env.example`:
 ```bash
-conda create --name news_env python=3.8 -y
-conda activate news_env
+cp .env.example .env
 ```
-
-Using **venv**(Recommended):
-```bash
-python -m venv news_env
-source news_env/bin/activate  # macOS/Linux
-news_env\Scripts\activate     # Windows
+Add your keys to `.env`:
+```env
+GROQ_API_KEY=your_groq_api_key_here
+# Optional:
+NEWSAPI_KEY=
 ```
+> Get a free Groq API key at [console.groq.com](https://console.groq.com).
 
-### **3️⃣ Installing Dependencies**
+### 3️⃣ Start the Flask Backend
 ```bash
 cd backend
+python3 -m venv venv
+source venv/bin/activate  # macOS/Linux (Windows: venv\Scripts\activate)
 pip install -r requirements.txt
-```
-
-### **4️⃣ Configuring API Keys**
-Update the **`configs.yaml`** file with:
-```yaml
-location: "Delhi"
-topic: "Technology News"
-
-```
-Set up API keys inside `config.py`:
-```python
-gemini_api_key = "your-gemini-api-key"
-serp_api_key = "your-serp-api-key"
-imgBB_api_key = "your-imgBB-api-key"
-
-
-```
-
-### **5️⃣ Running the Flask Backend**
-```bash
-cd backend
 python3 server.py
 ```
-The backend will start at `http://127.0.0.1:5000/`.
+The backend starts at `http://127.0.0.1:5000`, initializes `newspilot.db`, and runs the initial news pipeline.
 
----
-
-## 🌐 Frontend Setup (React)
-### **6️⃣ Installing Dependencies**
+### 4️⃣ Start the React Frontend
+In a new terminal:
 ```bash
 cd frontend
 npm install
-
-```
-
-### **7️⃣ Running the React Frontend**
-```bash
 npm run dev
 ```
-The frontend will be available at `http://localhost:5173/`.
+The frontend runs at `http://localhost:5173` and proxies `/api/*` requests to the Flask backend.
 
 ---
 
+## 🚀 Deployment Guide
 
+Because the backend loads `sentence-transformers` + PyTorch, it needs more than 512MB RAM. The easiest free/low-cost split deployment is:
 
+### Backend (Hugging Face Spaces — Docker, 16GB RAM Free, or Railway)
+1. Create a new **Hugging Face Space** with the **Docker** SDK (or a **Railway** service).
+2. Point it to the `backend/` directory (uses `backend/Dockerfile`, which pre-downloads `all-MiniLM-L6-v2` and listens on `$PORT`, defaulting to `7860`).
+3. Add your Secrets / Environment Variables:
+   - `GROQ_API_KEY` (required)
+   - `NEWSAPI_KEY` (optional)
+4. Verify the health endpoint at `https://<your-backend-url>/health`.
+
+### Frontend (Vercel or Netlify)
+1. Import the repo into **Vercel** and set the **Root Directory** to `frontend`.
+2. Add the environment variable:
+   - `VITE_API_URL=https://<your-backend-url>` (no trailing slash)
+3. Deploy (`frontend/vercel.json` handles SPA routing).
 
 ---
-## 🎯 Future Improvements
-✅ **Advanced NLP**: Improve summarization with better LLMs  
-✅ **User Metrics**: Track views, shares, and engagement  
-✅ **Multilingual Support**: Translate news into multiple languages   
+
+## 📡 API Endpoints
+- `GET /health` — Service healthcheck
+- `GET /api/news?category=All&search=&page=1&limit=12` — Paginated, filterable, searchable articles
+- `GET /api/categories` — Available article categories
+- `GET /api/status` — Pipeline readiness and state
+- `GET /api/progress` — Live pipeline stage and progress percentage
+- `POST /api/refresh` — Trigger an asynchronous pipeline refresh
+
 ---
 
 ## 📜 License
 This project is open-source and available under the **MIT License**.
-

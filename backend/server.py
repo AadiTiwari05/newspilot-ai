@@ -67,6 +67,13 @@ def _run_pipeline_safe():
 
 # ── Routes ────────────────────────────────────────────────────────────────────
 
+@app.route("/", methods=["GET"])
+@app.route("/health", methods=["GET"])
+def health_check():
+    """GET / or /health — lightweight healthcheck for cloud deployments."""
+    return jsonify({"status": "ok", "service": "newspilot-ai-backend"})
+
+
 @app.route("/api/news", methods=["GET"])
 def get_news():
     """
@@ -147,5 +154,6 @@ if __name__ == "__main__":
     scheduler.start()
     print("[Server] Scheduler active — pipeline will refresh every 6 hours.")
 
-    print("[Server] Flask starting at http://127.0.0.1:5000")
-    app.run(debug=False, host="0.0.0.0", port=5000)
+    port = int(os.environ.get("PORT", 5000))
+    print(f"[Server] Flask starting at http://0.0.0.0:{port}")
+    app.run(debug=False, host="0.0.0.0", port=port)
