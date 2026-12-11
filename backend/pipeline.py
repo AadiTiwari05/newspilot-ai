@@ -298,13 +298,13 @@ _selected_groq_model: str | None = None
 
 def _groq_models() -> list[str]:
     """Ordered list of Groq models to try (primary from GROQ_MODEL env var, then fallbacks)."""
-    primary = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
+    primary = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b").strip()
     candidates = [
         primary,
-        "llama-3.3-70b-versatile",
-        "meta-llama/llama-4-scout-17b-16e-instruct",
         "openai/gpt-oss-20b",
-        "llama-3.1-8b-instant",
+        "qwen/qwen3.8-27b",
+        "allam-2-7b",
+        "openai/gpt-oss-120b",
     ]
     return list(dict.fromkeys(m for m in candidates if m))
 
@@ -466,8 +466,8 @@ def run_pipeline(groq_api_key: str, newsapi_key: str = None):
             "_original": article
         })
 
-    # Process in batches of 10
-    BATCH_SIZE = 10
+    # Process in batches of 5 to stay comfortably under 8K TPM rate limits
+    BATCH_SIZE = 5
     total_prepared = len(prepared_articles)
 
     for i in range(0, total_prepared, BATCH_SIZE):
