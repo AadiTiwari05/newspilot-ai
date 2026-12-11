@@ -293,6 +293,13 @@ Return ONLY valid JSON (no markdown, no extra text). You must return a JSON obje
 IMPORTANT: Ensure all strings are properly escaped and contain no literal control characters."""
 
 
+def _groq_models() -> list[str]:
+    """Ordered list of Groq models to try (primary from GROQ_MODEL env var, then fallbacks)."""
+    primary = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
+    candidates = [primary, "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant"]
+    return list(dict.fromkeys(m for m in candidates if m))
+
+
 def process_with_groq_batch(client: Groq, articles: list, retries: int = 3) -> dict:
     """
     Send a batch of articles to Groq.
@@ -302,11 +309,14 @@ def process_with_groq_batch(client: Groq, articles: list, retries: int = 3) -> d
         return {}
 
     prompt = json.dumps(articles, ensure_ascii=False)
+    models = _groq_models()
+    model_idx = 0
 
     for attempt in range(retries):
+        model_name = models[min(model_idx, len(models) - 1)]
         try:
             resp = client.chat.completions.create(
-                model="llama-3.1-8b-instant",
+                model=model_name,
                 messages=[
                     {"role": "system", "content": GROQ_SYSTEM_PROMPT},
                     {"role": "user",   "content": prompt},
@@ -335,6 +345,13 @@ def process_with_groq_batch(client: Groq, articles: list, retries: int = 3) -> d
             err = str(e)
             if "401" in err or "invalid_api_key" in err:
                 raise PermissionError(f"Groq API key invalid: {err}")
+            if "model_not_found" in err or "404" in err:
+                if model_idx + 1 < len(models):
+                    model_idx += 1
+                    print(f"[Groq] Model '{model_name}' unavailable, falling back to '{models[model_idx]}'...")
+                    continue
+                print(f"[Groq] No accessible Groq model found: {err}")
+                return None
             if "429" in err:
                 wait = 35 * (attempt + 1)
                 print(f"[Groq] Rate limited on batch, waiting {wait}s...")
